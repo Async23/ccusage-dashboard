@@ -2,7 +2,7 @@
 
 A single-command browser dashboard for [ccusage](https://github.com/ryoppippi/ccusage) — visualize your Claude Code usage with interactive charts.
 
-![screenshot](https://github.com/user-attachments/assets/placeholder.png)
+![screenshot](screenshot.png)
 
 ## Features
 
