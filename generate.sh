@@ -1,0 +1,519 @@
+#!/bin/bash
+set -euo pipefail
+
+DIR="$(cd "$(dirname "$0")" && pwd)"
+OUTPUT="$DIR/index.html"
+
+echo "⏳ Fetching ccusage data..."
+echo "  → daily..."
+DAILY=$(npx ccusage daily --json 2>/dev/null)
+echo "  → monthly..."
+MONTHLY=$(npx ccusage monthly --json 2>/dev/null)
+echo "  → session..."
+SESSION=$(npx ccusage session --json 2>/dev/null)
+
+GENERATED=$(date '+%Y-%m-%d %H:%M:%S')
+
+# ─── Part 1: HTML head + CSS + body structure (no variable expansion) ──
+cat << 'PART1' > "$OUTPUT"
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ccusage Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0f1117;color:#e2e8f0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;line-height:1.6}
+.container{max-width:1440px;margin:0 auto;padding:24px 32px}
+header{text-align:center;margin-bottom:32px}
+header h1{font-size:28px;font-weight:700;color:#f1f5f9;margin-bottom:6px;letter-spacing:-0.02em}
+header .meta{font-size:13px;color:#64748b}
+.kpi-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:24px}
+.kpi-card{background:#1a1d29;border-radius:12px;padding:20px 24px;border:1px solid #2a2d3a;transition:border-color .2s}
+.kpi-card:hover{border-color:#4a4d5a}
+.kpi-label{font-size:12px;color:#64748b;text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px;font-weight:500}
+.kpi-value{font-size:28px;font-weight:700;color:#f1f5f9;font-variant-numeric:tabular-nums}
+.kpi-sub{font-size:12px;color:#64748b;margin-top:6px}
+.chart-card{background:#1a1d29;border-radius:12px;padding:24px;border:1px solid #2a2d3a;margin-bottom:20px}
+.chart-card h2{font-size:15px;font-weight:600;color:#cbd5e1;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between}
+.chart-row{display:grid;grid-template-columns:3fr 2fr;gap:20px;margin-bottom:20px}
+.chart-row>.chart-card{margin-bottom:0}
+.toggle-btn{background:#252836;color:#94a3b8;border:1px solid #3a3d4a;padding:4px 14px;border-radius:6px;font-size:12px;cursor:pointer;transition:all .2s;font-family:inherit}
+.toggle-btn:hover{background:#3a3d4a;color:#e2e8f0}
+.table-wrap{overflow-x:auto;border-radius:8px}
+.sessions-table{width:100%;border-collapse:collapse;font-size:13px;min-width:900px}
+.sessions-table th{background:#252836;color:#94a3b8;font-weight:600;text-align:left;padding:10px 14px;border-bottom:2px solid #2a2d3a;position:sticky;top:0;font-size:11px;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap}
+.sessions-table td{padding:10px 14px;border-bottom:1px solid #1e2130;color:#cbd5e1}
+.sessions-table tr:nth-child(even) td{background:#13151e}
+.sessions-table tr:hover td{background:#1e2130}
+.sessions-table .cost{font-family:'SF Mono',ui-monospace,'Cascadia Code',monospace;font-weight:600;color:#22c55e}
+.sessions-table .tokens{font-family:'SF Mono',ui-monospace,'Cascadia Code',monospace;color:#94a3b8;font-size:12px}
+.sessions-table .project{font-weight:600;color:#e2e8f0;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.model-badge{display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:500;margin:1px 3px 1px 0;white-space:nowrap}
+.sessions-table .date-cell{color:#64748b;white-space:nowrap}
+@media(max-width:1024px){.kpi-grid{grid-template-columns:repeat(2,1fr)}.chart-row{grid-template-columns:1fr}}
+@media(max-width:640px){.kpi-grid{grid-template-columns:1fr}.container{padding:16px}}
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>ccusage Dashboard</h1>
+    <p class="meta" id="meta"></p>
+  </header>
+  <div class="kpi-grid" id="kpi-grid"></div>
+  <div class="chart-card">
+    <h2>每日花费趋势</h2>
+    <canvas id="dailyCostChart"></canvas>
+  </div>
+  <div class="chart-row">
+    <div class="chart-card">
+      <h2>每日 Token 用量<button class="toggle-btn" id="tokenToggle">切换百分比</button></h2>
+      <canvas id="dailyTokenChart"></canvas>
+    </div>
+    <div class="chart-card">
+      <h2>模型费用占比</h2>
+      <canvas id="modelDonutChart"></canvas>
+    </div>
+  </div>
+  <div class="chart-card">
+    <h2>月度对比</h2>
+    <canvas id="monthlyChart"></canvas>
+  </div>
+  <div class="chart-card">
+    <h2>Top 20 Sessions</h2>
+    <div class="table-wrap">
+      <table class="sessions-table" id="sessionsTable"></table>
+    </div>
+  </div>
+</div>
+PART1
+
+# ─── Part 2: Data injection (variable expansion) ──────────────────
+cat << PART2 >> "$OUTPUT"
+<script>
+const DAILY_DATA = ${DAILY};
+const MONTHLY_DATA = ${MONTHLY};
+const SESSION_DATA = ${SESSION};
+const GENERATED_AT = "${GENERATED}";
+</script>
+PART2
+
+# ─── Part 3: All JS rendering logic (no variable expansion) ───────
+cat << 'PART3' >> "$OUTPUT"
+<script>
+// ── Utilities ────────────────────────────────────────────────────
+Chart.defaults.color = '#94a3b8';
+Chart.defaults.borderColor = '#2a2d3a';
+
+const MODEL_COLORS = {
+  'Claude Opus 4.6':          '#6366f1',
+  'Claude Opus 4.5':          '#818cf8',
+  'Claude Opus 4.5 Thinking': '#a78bfa',
+  'Claude Sonnet 4.6':        '#22c55e',
+  'Claude Sonnet 4.5':        '#4ade80',
+  'Claude Haiku 4.5':         '#f59e0b',
+  'Gemini 2.5 Flash':         '#06b6d4',
+};
+const FALLBACK_COLORS = ['#ec4899','#14b8a6','#f97316','#84cc16','#e879f7','#38bdf8'];
+
+function normalizeModelName(raw) {
+  const s = raw.replace('anthropic/', '');
+  if (/claude-opus-4-6/.test(s))                          return 'Claude Opus 4.6';
+  if (/claude-opus-4-5.*thinking/.test(s))                return 'Claude Opus 4.5 Thinking';
+  if (/claude-opus-4-5/.test(s))                          return 'Claude Opus 4.5';
+  if (/claude-sonnet-4-6/.test(s))                        return 'Claude Sonnet 4.6';
+  if (/claude-sonnet-4-5/.test(s))                        return 'Claude Sonnet 4.5';
+  if (/claude-haiku-4-5/.test(s))                         return 'Claude Haiku 4.5';
+  if (/gemini/.test(s))                                   return 'Gemini 2.5 Flash';
+  return raw;
+}
+
+function modelColor(name) {
+  if (MODEL_COLORS[name]) return MODEL_COLORS[name];
+  const idx = Object.keys(MODEL_COLORS).length;
+  return FALLBACK_COLORS[idx % FALLBACK_COLORS.length];
+}
+
+function extractProjectName(sid) {
+  if (!sid || sid === 'subagents') return sid || 'unknown';
+  if (!sid.startsWith('-')) return sid;
+  if (/^-Users-[^-]+$/.test(sid)) return '~ (Home)';  // /Users/<user> only
+  let rest = sid;
+  rest = rest.replace(/^-Users-[^-]+-/, '');          // strip /Users/<user>/
+  rest = rest.replace(/^(code|Documents|projects)-/, ''); // strip common dirs
+  return rest || sid;
+}
+
+function fmtCost(v) { return '$' + v.toFixed(2); }
+
+function fmtTokens(v) {
+  if (v >= 1e9) { const n = v / 1e9; return (n % 1 ? n.toFixed(1) : n.toFixed(0)) + 'B'; }
+  if (v >= 1e6) { const n = v / 1e6; return (n % 1 ? n.toFixed(1) : n.toFixed(0)) + 'M'; }
+  if (v >= 1e3) { const n = v / 1e3; return (n % 1 ? n.toFixed(1) : n.toFixed(0)) + 'K'; }
+  return v.toString();
+}
+
+function shortDate(d) {
+  const [, m, day] = d.split('-');
+  return parseInt(m) + '/' + parseInt(day);
+}
+
+function movingAvg(arr, w) {
+  return arr.map((_, i) => {
+    const start = Math.max(0, i - w + 1);
+    const slice = arr.slice(start, i + 1);
+    return slice.reduce((a, b) => a + b, 0) / slice.length;
+  });
+}
+
+// Fill missing dates with zeroes for continuous axis
+function fillDates(raw) {
+  if (!raw.length) return raw;
+  const map = {};
+  raw.forEach(d => map[d.date] = d);
+  const result = [];
+  const cur = new Date(raw[0].date + 'T00:00:00');
+  const end = new Date(raw[raw.length - 1].date + 'T00:00:00');
+  while (cur <= end) {
+    const ds = cur.toISOString().slice(0, 10);
+    result.push(map[ds] || {
+      date: ds, inputTokens:0, outputTokens:0,
+      cacheCreationTokens:0, cacheReadTokens:0,
+      totalTokens:0, totalCost:0, modelsUsed:[], modelBreakdowns:[]
+    });
+    cur.setDate(cur.getDate() + 1);
+  }
+  return result;
+}
+
+// ── Prepare data ─────────────────────────────────────────────────
+const daily = fillDates(DAILY_DATA.daily);
+const monthly = MONTHLY_DATA.monthly;
+const sessions = SESSION_DATA.sessions
+  .slice()
+  .sort((a, b) => b.totalCost - a.totalCost)
+  .slice(0, 20);
+
+// ── Meta info ────────────────────────────────────────────────────
+const dateRange = daily.length
+  ? `${daily[0].date} ~ ${daily[daily.length - 1].date}（${daily.length} 天）`
+  : '';
+document.getElementById('meta').textContent =
+  `生成于 ${GENERATED_AT}　|　数据范围：${dateRange}　|　${DAILY_DATA.daily.length} 个活跃天`;
+
+// ── KPI Cards ────────────────────────────────────────────────────
+(function renderKPIs() {
+  const totalCost  = DAILY_DATA.daily.reduce((s, d) => s + d.totalCost, 0);
+  const totalTok   = DAILY_DATA.daily.reduce((s, d) => s + d.totalTokens, 0);
+  const days       = DAILY_DATA.daily.length;
+  const avgCost    = days ? totalCost / days : 0;
+
+  // Top model by cost
+  const mc = {};
+  DAILY_DATA.daily.forEach(d => d.modelBreakdowns.forEach(m => {
+    const n = normalizeModelName(m.modelName);
+    mc[n] = (mc[n] || 0) + m.cost;
+  }));
+  const topModel = Object.entries(mc).sort((a, b) => b[1] - a[1]);
+  const topName  = topModel.length ? topModel[0][0] : '-';
+  const topPct   = topModel.length ? (topModel[0][1] / totalCost * 100).toFixed(1) : 0;
+
+  const cards = [
+    { label: '总花费',     value: fmtCost(totalCost),  sub: `${monthly.length} 个月` },
+    { label: '总 Token',   value: fmtTokens(totalTok),  sub: `${(totalTok).toLocaleString()} tokens` },
+    { label: '日均花费',   value: fmtCost(avgCost),     sub: `${days} 个活跃天` },
+    { label: '最常用模型', value: topName,              sub: `占总费用 ${topPct}%` },
+  ];
+  const grid = document.getElementById('kpi-grid');
+  grid.innerHTML = cards.map(c => `
+    <div class="kpi-card">
+      <div class="kpi-label">${c.label}</div>
+      <div class="kpi-value">${c.value}</div>
+      <div class="kpi-sub">${c.sub}</div>
+    </div>`).join('');
+})();
+
+// ── Chart 1: Daily Cost Trend ────────────────────────────────────
+(function() {
+  const labels = daily.map(d => shortDate(d.date));
+  const costs  = daily.map(d => d.totalCost);
+  const ma7    = movingAvg(costs, 7);
+
+  new Chart(document.getElementById('dailyCostChart'), {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        {
+          type: 'bar', label: '每日花费 ($)',
+          data: costs,
+          backgroundColor: 'rgba(99,102,241,0.7)',
+          borderRadius: 3,
+          order: 2,
+        },
+        {
+          type: 'line', label: '7 日移动平均',
+          data: ma7,
+          borderColor: '#f59e0b',
+          backgroundColor: 'rgba(245,158,11,0.1)',
+          borderWidth: 2,
+          pointRadius: 0,
+          pointHitRadius: 8,
+          tension: 0.4,
+          fill: false,
+          order: 1,
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: true,
+      aspectRatio: 2.8,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        tooltip: {
+          callbacks: {
+            title: (items) => daily[items[0].dataIndex].date,
+            label: (ctx) => ctx.dataset.label + ': $' + ctx.parsed.y.toFixed(2)
+          }
+        },
+        legend: { labels: { usePointStyle: true, pointStyle: 'rectRounded' } }
+      },
+      scales: {
+        x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 20 } },
+        y: { beginAtZero: true, ticks: { callback: v => '$' + v } }
+      }
+    }
+  });
+})();
+
+// ── Chart 2: Daily Token Usage (stacked, toggleable) ─────────────
+(function() {
+  const labels = daily.map(d => shortDate(d.date));
+  const keys = ['inputTokens','outputTokens','cacheCreationTokens','cacheReadTokens'];
+  const names = ['Input','Output','Cache Creation','Cache Read'];
+  const colors = ['#6366f1','#22c55e','#f59e0b','#8b5cf6'];
+
+  const absData = keys.map(k => daily.map(d => d[k]));
+  const pctData = keys.map((k, ki) => daily.map((d, di) => {
+    const total = keys.reduce((s, kk) => s + d[kk], 0);
+    return total ? d[k] / total * 100 : 0;
+  }));
+
+  let isPercent = false;
+  const chart = new Chart(document.getElementById('dailyTokenChart'), {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: keys.map((k, i) => ({
+        label: names[i],
+        data: absData[i],
+        backgroundColor: colors[i],
+        borderRadius: 0,
+      }))
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: true,
+      aspectRatio: 2,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        tooltip: {
+          callbacks: {
+            title: (items) => daily[items[0].dataIndex].date,
+            label: (ctx) => isPercent
+              ? ctx.dataset.label + ': ' + ctx.parsed.y.toFixed(1) + '%'
+              : ctx.dataset.label + ': ' + fmtTokens(ctx.parsed.y)
+          }
+        },
+        legend: { labels: { usePointStyle: true, pointStyle: 'rectRounded', boxWidth: 10 } }
+      },
+      scales: {
+        x: { stacked: true, grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 15 } },
+        y: {
+          stacked: true,
+          beginAtZero: true,
+          ticks: { callback: v => isPercent ? v + '%' : fmtTokens(v) }
+        }
+      }
+    }
+  });
+
+  document.getElementById('tokenToggle').addEventListener('click', function() {
+    isPercent = !isPercent;
+    this.textContent = isPercent ? '切换绝对值' : '切换百分比';
+    chart.data.datasets.forEach((ds, i) => {
+      ds.data = isPercent ? pctData[i] : absData[i];
+    });
+    if (isPercent) {
+      chart.options.scales.y.max = 100;
+    } else {
+      delete chart.options.scales.y.max;
+    }
+    chart.update();
+  });
+})();
+
+// ── Chart 3: Model Cost Donut ────────────────────────────────────
+(function() {
+  const mc = {};
+  DAILY_DATA.daily.forEach(d => d.modelBreakdowns.forEach(m => {
+    const n = normalizeModelName(m.modelName);
+    mc[n] = (mc[n] || 0) + m.cost;
+  }));
+  const sorted = Object.entries(mc).filter(e => e[1] > 0).sort((a, b) => b[1] - a[1]);
+  const labels = sorted.map(e => e[0]);
+  const data   = sorted.map(e => e[1]);
+  const total  = data.reduce((a, b) => a + b, 0);
+  const bgColors = labels.map(l => modelColor(l));
+
+  const centerTextPlugin = {
+    id: 'donutCenter',
+    afterDraw(chart) {
+      if (chart.config.type !== 'doughnut') return;
+      const { ctx } = chart;
+      const { left, right, top, bottom } = chart.chartArea;
+      const cx = (left + right) / 2;
+      const cy = (top + bottom) / 2;
+      ctx.save();
+      ctx.font = 'bold 22px -apple-system, sans-serif';
+      ctx.fillStyle = '#f1f5f9';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('$' + total.toFixed(0), cx, cy - 8);
+      ctx.font = '12px -apple-system, sans-serif';
+      ctx.fillStyle = '#64748b';
+      ctx.fillText('总花费', cx, cy + 14);
+      ctx.restore();
+    }
+  };
+
+  new Chart(document.getElementById('modelDonutChart'), {
+    type: 'doughnut',
+    data: {
+      labels,
+      datasets: [{ data, backgroundColor: bgColors, borderWidth: 0, hoverOffset: 6 }]
+    },
+    options: {
+      responsive: true,
+      cutout: '62%',
+      plugins: {
+        legend: {
+          position: 'bottom',
+          labels: { padding: 14, usePointStyle: true, pointStyle: 'circle', font: { size: 12 } }
+        },
+        tooltip: {
+          callbacks: {
+            label: (ctx) => {
+              const v = ctx.parsed;
+              return ` ${ctx.label}: $${v.toFixed(2)} (${(v / total * 100).toFixed(1)}%)`;
+            }
+          }
+        }
+      }
+    },
+    plugins: [centerTextPlugin]
+  });
+})();
+
+// ── Chart 4: Monthly Comparison ──────────────────────────────────
+(function() {
+  const labels = monthly.map(m => m.month);
+  const costs  = monthly.map(m => m.totalCost);
+  const tokens = monthly.map(m => m.totalTokens);
+
+  new Chart(document.getElementById('monthlyChart'), {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: '费用 ($)',
+          data: costs,
+          backgroundColor: 'rgba(99,102,241,0.75)',
+          borderRadius: 4,
+          yAxisID: 'y',
+          barPercentage: 0.5,
+        },
+        {
+          label: 'Token 用量',
+          data: tokens,
+          backgroundColor: 'rgba(34,197,94,0.65)',
+          borderRadius: 4,
+          yAxisID: 'y1',
+          barPercentage: 0.5,
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      aspectRatio: 3,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        tooltip: {
+          callbacks: {
+            label: (ctx) => ctx.dataset.yAxisID === 'y'
+              ? '费用: $' + ctx.parsed.y.toFixed(2)
+              : 'Tokens: ' + fmtTokens(ctx.parsed.y)
+          }
+        },
+        legend: { labels: { usePointStyle: true, pointStyle: 'rectRounded' } }
+      },
+      scales: {
+        x: { grid: { display: false } },
+        y:  { position: 'left',  beginAtZero: true, title: { display: true, text: '费用 ($)', color: '#6366f1' }, ticks: { color: '#6366f1', callback: v => '$' + v } },
+        y1: { position: 'right', beginAtZero: true, title: { display: true, text: 'Tokens',   color: '#22c55e' }, ticks: { color: '#22c55e', callback: v => fmtTokens(v) }, grid: { drawOnChartArea: false } }
+      }
+    }
+  });
+})();
+
+// ── Table: Top 20 Sessions ───────────────────────────────────────
+(function() {
+  const table = document.getElementById('sessionsTable');
+  const maxCost = sessions.length ? sessions[0].totalCost : 1;
+
+  let html = `<thead><tr>
+    <th>#</th><th>项目</th><th>费用</th><th>费用占比</th>
+    <th>总 Token</th><th>最近活跃</th><th>模型</th>
+  </tr></thead><tbody>`;
+
+  const totalAllCost = SESSION_DATA.sessions.reduce((s, d) => s + d.totalCost, 0);
+
+  sessions.forEach((s, i) => {
+    const pct = (s.totalCost / totalAllCost * 100).toFixed(1);
+    const models = [...new Set((s.modelsUsed || []).map(normalizeModelName))];
+    const badges = models.map(m =>
+      `<span class="model-badge" style="background:${modelColor(m)}22;color:${modelColor(m)};border:1px solid ${modelColor(m)}44">${m}</span>`
+    ).join('');
+    const barW = (s.totalCost / maxCost * 100).toFixed(1);
+    html += `<tr>
+      <td>${i + 1}</td>
+      <td class="project" title="${s.sessionId}">${extractProjectName(s.sessionId)}</td>
+      <td class="cost">${fmtCost(s.totalCost)}</td>
+      <td>
+        <div style="display:flex;align-items:center;gap:8px">
+          <div style="flex:1;height:6px;background:#252836;border-radius:3px;min-width:60px">
+            <div style="width:${barW}%;height:100%;background:#6366f1;border-radius:3px"></div>
+          </div>
+          <span style="color:#94a3b8;font-size:12px;min-width:40px;text-align:right">${pct}%</span>
+        </div>
+      </td>
+      <td class="tokens">${fmtTokens(s.totalTokens)}</td>
+      <td class="date-cell">${s.lastActivity || '-'}</td>
+      <td>${badges}</td>
+    </tr>`;
+  });
+  html += '</tbody>';
+  table.innerHTML = html;
+})();
+</script>
+</body>
+</html>
+PART3
+
+echo "✅ Dashboard → $OUTPUT"
+open "$OUTPUT"
