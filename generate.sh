@@ -101,7 +101,7 @@ header .meta{font-size:13px;color:var(--text-dim)}
 .cal-day.drag-hover{outline:2px solid #818cf8}
 .heatmap-cell.drag-hover{outline:2px solid #818cf8}
 @media(max-width:1024px){.ds-panel-inner{grid-template-columns:1fr}}
-.theme-toggle{position:fixed;bottom:20px;right:20px;width:40px;height:40px;border-radius:50%;background:var(--bg-card);border:1px solid var(--border);color:var(--text-muted);font-size:18px;cursor:pointer;display:flex;align-items:center;justify-content:center;z-index:100;transition:all .2s;box-shadow:0 2px 8px rgba(0,0,0,.2)}
+.theme-toggle{position:fixed;top:20px;right:20px;width:40px;height:40px;border-radius:50%;background:var(--bg-card);border:1px solid var(--border);color:var(--text-muted);font-size:18px;cursor:pointer;display:flex;align-items:center;justify-content:center;z-index:100;transition:all .2s;box-shadow:0 2px 8px rgba(0,0,0,.2)}
 .theme-toggle:hover{border-color:var(--border-hover);color:var(--text-body)}
 </style>
 </head>
@@ -907,7 +907,7 @@ document.getElementById('tokenToggle').addEventListener('click', function() {
 (function initThemeToggle() {
   const btn = document.getElementById('theme-toggle');
   const states = ['system', 'light', 'dark'];
-  const icons = { system: '\u{1F5A5}', light: '\u2600\uFE0F', dark: '\u{1F319}' };
+  const icons = { system: '\u25D0', light: '\u263C', dark: '\u25CF' };
 
   function getState() {
     return localStorage.getItem('theme') || 'system';
