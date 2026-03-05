@@ -27,7 +27,7 @@ cat << 'PART1' > "$OUTPUT"
 *{margin:0;padding:0;box-sizing:border-box}
 :root{--bg-body:#0f1117;--bg-card:#1a1d29;--bg-input:#252836;--bg-hover:#1e2130;--bg-alt-row:#13151e;--bg-cell:#13151e;--border:#2a2d3a;--border-hover:#4a4d5a;--border-input:#3a3d4a;--text-primary:#f1f5f9;--text-body:#e2e8f0;--text-secondary:#cbd5e1;--text-muted:#94a3b8;--text-dim:#64748b;--text-disabled:#475569;--accent:#6366f1;--accent-green:#22c55e;--hm-empty:#0d0f14;--hm-nodata:#161821;--cal-nodata-text:#2a2d3a}
 @media(prefers-color-scheme:light){:root:not([data-theme="dark"]){--bg-body:#f8fafc;--bg-card:#ffffff;--bg-input:#f1f5f9;--bg-hover:#e2e8f0;--bg-alt-row:#f8fafc;--bg-cell:#f1f5f9;--border:#e2e8f0;--border-hover:#cbd5e1;--border-input:#d1d5db;--text-primary:#0f172a;--text-body:#1e293b;--text-secondary:#334155;--text-muted:#64748b;--text-dim:#94a3b8;--text-disabled:#cbd5e1;--accent:#4f46e5;--accent-green:#16a34a;--hm-empty:#f1f5f9;--hm-nodata:#e2e8f0;--cal-nodata-text:#cbd5e1}}
-[data-theme="light"]{--bg-body:#f8fafc;--bg-card:#ffffff;--bg-input:#f1f5f9;--bg-hover:#e2e8f0;--bg-alt-row:#f8fafc;--bg-cell:#f1f5f9;--border:#e2e8f0;--border-hover:#cbd5e1;--border-input:#d1d5db;--text-primary:#0f172a;--text-body:#1e293b;--text-secondary:#334155;--text-muted:#64748b;--text-dim:#94a3b8;--text-disabled:#cbd5e1;--accent:#4f46e5;--accent-green:#16a34a;--hm-empty:#f1f5f9;--hm-nodata:#e2e8f0;--cal-nodata-text:#cbd5e1}
+:root[data-theme="light"]{--bg-body:#f8fafc;--bg-card:#ffffff;--bg-input:#f1f5f9;--bg-hover:#e2e8f0;--bg-alt-row:#f8fafc;--bg-cell:#f1f5f9;--border:#e2e8f0;--border-hover:#cbd5e1;--border-input:#d1d5db;--text-primary:#0f172a;--text-body:#1e293b;--text-secondary:#334155;--text-muted:#64748b;--text-dim:#94a3b8;--text-disabled:#cbd5e1;--accent:#4f46e5;--accent-green:#16a34a;--hm-empty:#f1f5f9;--hm-nodata:#e2e8f0;--cal-nodata-text:#cbd5e1}
 body{background:var(--bg-body);color:var(--text-body);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;line-height:1.6}
 .container{max-width:1440px;margin:0 auto;padding:24px 32px}
 header{text-align:center;margin-bottom:32px}
@@ -907,7 +907,7 @@ document.getElementById('tokenToggle').addEventListener('click', function() {
 (function initThemeToggle() {
   const btn = document.getElementById('theme-toggle');
   const states = ['system', 'light', 'dark'];
-  const icons = { system: '\u25D0', light: '\u263C', dark: '\u25CF' };
+  const icons = { system: '\u25D0', light: '\u2600', dark: '\u263E' };
 
   function getState() {
     return localStorage.getItem('theme') || 'system';
@@ -922,7 +922,7 @@ document.getElementById('tokenToggle').addEventListener('click', function() {
       localStorage.setItem('theme', state);
     }
     btn.textContent = icons[state];
-    btn.title = { system: '当前：跟随系统', light: '当前：亮色', dark: '当前：暗色' }[state];
+    btn.title = { system: '跟随系统', light: '亮色模式', dark: '暗色模式' }[state];
     applyChartTheme();
     renderCalendarGrid();
     renderHeatmap();
@@ -938,7 +938,7 @@ document.getElementById('tokenToggle').addEventListener('click', function() {
   // Set initial icon
   const initial = getState();
   btn.textContent = icons[initial];
-  btn.title = { system: '当前：跟随系统', light: '当前：亮色', dark: '当前：暗色' }[initial];
+  btn.title = { system: '跟随系统', light: '亮色模式', dark: '暗色模式' }[initial];
 })();
 
 // Initial render
