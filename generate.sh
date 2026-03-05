@@ -594,7 +594,15 @@ function renderSessions() {
 }
 
 // ── Rebuild All ─────────────────────────────────────────────────
-function updateSummaryBar() {} // placeholder, implemented in Task 3
+function updateSummaryBar() {
+  const info = document.getElementById('ds-info');
+  const total = allDailyRaw.length;
+  if (!selectedDates.size) {
+    info.innerHTML = '已选 <strong>全部 ' + total + '</strong> 天';
+  } else {
+    info.innerHTML = '已选 <strong>' + selectedDates.size + '/' + total + '</strong> 天';
+  }
+}
 
 function rebuildAll() {
   renderMeta();
@@ -607,6 +615,269 @@ function rebuildAll() {
   updateSummaryBar();
 }
 
+// ── Date Selector: Expand/Collapse ──────────────────────────────
+document.getElementById('ds-toggle').addEventListener('click', function() {
+  const panel = document.getElementById('ds-panel');
+  const open = panel.classList.toggle('open');
+  this.textContent = open ? '收起选择器 ▲' : '展开选择器 ▼';
+});
+
+// ── Date Selector: Presets ──────────────────────────────────────
+function applyPreset(preset) {
+  selectedDates.clear();
+  const dates = allDailyRaw.map(d => d.date).sort();
+  if (preset === 'all') {
+    // empty set = all selected
+  } else if (preset === '7d') {
+    dates.slice(-7).forEach(d => selectedDates.add(d));
+  } else if (preset === '30d') {
+    dates.slice(-30).forEach(d => selectedDates.add(d));
+  } else if (preset === 'month') {
+    const now = new Date();
+    const ym = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+    dates.filter(d => d.startsWith(ym)).forEach(d => selectedDates.add(d));
+  } else if (preset === 'lastmonth') {
+    const now = new Date();
+    now.setMonth(now.getMonth() - 1);
+    const ym = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+    dates.filter(d => d.startsWith(ym)).forEach(d => selectedDates.add(d));
+  }
+  document.querySelectorAll('.ds-preset').forEach(b => b.classList.toggle('active', b.dataset.preset === preset));
+  renderCalendarGrid();
+  renderHeatmap();
+  rebuildAll();
+}
+
+document.querySelectorAll('.ds-preset').forEach(btn => {
+  btn.addEventListener('click', () => applyPreset(btn.dataset.preset));
+});
+
+// ── Date Selector: Shared helpers ───────────────────────────────
+function toggleDate(date) {
+  if (selectedDates.size === 0) {
+    selectedDates.add(date);
+  } else if (selectedDates.has(date)) {
+    selectedDates.delete(date);
+  } else {
+    selectedDates.add(date);
+  }
+  clearActivePreset();
+}
+
+function clearActivePreset() {
+  document.querySelectorAll('.ds-preset').forEach(b => b.classList.remove('active'));
+  if (!selectedDates.size) {
+    document.querySelector('.ds-preset[data-preset="all"]').classList.add('active');
+  }
+}
+
+function syncSelectionUI() {
+  document.querySelectorAll('.cal-day[data-date]').forEach(el => {
+    const isAll = !selectedDates.size;
+    const isSel = isAll ? el.classList.contains('has-data') : selectedDates.has(el.dataset.date);
+    el.classList.toggle('selected', isSel);
+  });
+  document.querySelectorAll('.heatmap-cell[data-date]').forEach(el => {
+    const isAll = !selectedDates.size;
+    const isSel = isAll ? !el.classList.contains('no-data') : selectedDates.has(el.dataset.date);
+    el.classList.toggle('selected', isSel);
+  });
+}
+
+// ── Date Selector: Calendar Grid ────────────────────────────────
+function renderCalendarGrid() {
+  const container = document.getElementById('cal-grid');
+  const dataDateSet = new Set(allDailyRaw.map(d => d.date));
+
+  const months = {};
+  daily.forEach(d => {
+    const ym = d.date.slice(0, 7);
+    if (!months[ym]) months[ym] = [];
+    months[ym].push(d.date);
+  });
+
+  const weekdays = ['一','二','三','四','五','六','日'];
+  let html = '';
+
+  Object.keys(months).sort().forEach(ym => {
+    const [y, m] = ym.split('-').map(Number);
+    const firstDay = new Date(y, m - 1, 1);
+    let dow = firstDay.getDay();
+    dow = dow === 0 ? 6 : dow - 1; // convert Sun=0 to Mon=0 based
+
+    const daysInMonth = new Date(y, m, 0).getDate();
+
+    html += '<div class="cal-month"><div class="cal-month-title">' + y + ' 年 ' + m + ' 月</div>';
+    html += '<div class="cal-weekdays">' + weekdays.map(w => '<span>' + w + '</span>').join('') + '</div>';
+    html += '<div class="cal-days">';
+
+    for (let i = 0; i < dow; i++) html += '<div class="cal-day empty"></div>';
+
+    for (let d = 1; d <= daysInMonth; d++) {
+      const ds = y + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+      const hasData = dataDateSet.has(ds);
+      const sel = !selectedDates.size ? hasData : selectedDates.has(ds);
+      const cls = hasData
+        ? ('cal-day has-data' + (sel ? ' selected' : ''))
+        : 'cal-day no-data';
+      html += '<div class="' + cls + '" data-date="' + ds + '">' + d + '</div>';
+    }
+
+    html += '</div></div>';
+  });
+
+  container.innerHTML = html;
+  attachCalendarDrag(container);
+}
+
+function attachCalendarDrag(container) {
+  let dragging = false;
+
+  container.addEventListener('pointerdown', e => {
+    const cell = e.target.closest('.cal-day.has-data');
+    if (!cell) return;
+    e.preventDefault();
+    dragging = true;
+    container.setPointerCapture(e.pointerId);
+    toggleDate(cell.dataset.date);
+    syncSelectionUI();
+    rebuildAll();
+  });
+
+  container.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    if (!el) return;
+    const cell = el.closest('.cal-day.has-data');
+    if (!cell || selectedDates.has(cell.dataset.date)) return;
+    selectedDates.add(cell.dataset.date);
+    clearActivePreset();
+    syncSelectionUI();
+  });
+
+  container.addEventListener('pointerup', e => {
+    if (!dragging) return;
+    dragging = false;
+    container.releasePointerCapture(e.pointerId);
+    rebuildAll();
+  });
+}
+
+// ── Date Selector: Heatmap ──────────────────────────────────────
+function renderHeatmap() {
+  const container = document.getElementById('heatmap-wrap');
+  const dataDateSet = new Set(allDailyRaw.map(d => d.date));
+  const costMap = {};
+  allDailyRaw.forEach(d => costMap[d.date] = d.totalCost);
+  const maxCost = Math.max(...allDailyRaw.map(d => d.totalCost), 0.01);
+
+  function heatColor(cost) {
+    if (!cost) return '#161821';
+    const ratio = cost / maxCost;
+    if (ratio < 0.1)  return '#1e3a5f';
+    if (ratio < 0.3)  return '#2563eb';
+    if (ratio < 0.6)  return '#4f86f7';
+    if (ratio < 0.85) return '#818cf8';
+    return '#a78bfa';
+  }
+
+  const firstDate = new Date(daily[0].date + 'T00:00:00');
+  const lastDate  = new Date(daily[daily.length - 1].date + 'T00:00:00');
+
+  // Align to Monday
+  const startDow = firstDate.getDay();
+  const mondayOffset = startDow === 0 ? -6 : 1 - startDow;
+  const startMon = new Date(firstDate);
+  startMon.setDate(startMon.getDate() + mondayOffset);
+
+  const dayLabels = ['一','','三','','五','','日'];
+
+  let labelsHtml = '<div class="heatmap-labels">' +
+    dayLabels.map(l => '<span>' + l + '</span>').join('') + '</div>';
+
+  let weeksHtml = '';
+  let monthHeaders = [];
+  const cur = new Date(startMon);
+  let prevMonth = -1;
+  let weekIdx = 0;
+
+  while (cur <= lastDate) {
+    if (cur.getDay() === 1 && cur.getMonth() !== prevMonth) {
+      const mNames = ['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'];
+      monthHeaders.push({ week: weekIdx, label: mNames[cur.getMonth()] });
+      prevMonth = cur.getMonth();
+    }
+
+    weeksHtml += '<div class="heatmap-col">';
+    for (let dow = 0; dow < 7; dow++) {
+      const ds = cur.toISOString().slice(0, 10);
+      const hasData = dataDateSet.has(ds);
+      const cost = costMap[ds] || 0;
+      const bg = hasData ? heatColor(cost) : '#0d0f14';
+      const sel = !selectedDates.size ? hasData : selectedDates.has(ds);
+      const cls = 'heatmap-cell' + (hasData ? '' : ' no-data') + (sel ? ' selected' : '');
+      const title = hasData ? ds + ': $' + cost.toFixed(2) : ds;
+      weeksHtml += '<div class="' + cls + '" data-date="' + ds + '" style="background:' + bg + '" title="' + title + '"></div>';
+      cur.setDate(cur.getDate() + 1);
+    }
+    weeksHtml += '</div>';
+    weekIdx++;
+  }
+
+  // Month header row
+  let monthHtml = '<div class="heatmap-months">';
+  for (let i = 0; i < weekIdx; i++) {
+    const mh = monthHeaders.find(h => h.week === i);
+    const w = 16;
+    monthHtml += mh ? '<span style="width:' + w + 'px">' + mh.label + '</span>' : '<span style="width:' + w + 'px"></span>';
+  }
+  monthHtml += '</div>';
+
+  // Legend
+  const legendColors = ['#161821','#1e3a5f','#2563eb','#4f86f7','#818cf8','#a78bfa'];
+  let legendHtml = '<div class="heatmap-legend">少 ';
+  legendColors.forEach(c => legendHtml += '<div class="heatmap-legend-cell" style="background:' + c + '"></div>');
+  legendHtml += ' 多</div>';
+
+  container.innerHTML = monthHtml + '<div style="display:flex">' + labelsHtml +
+    '<div class="heatmap" id="heatmap-grid">' + weeksHtml + '</div></div>' + legendHtml;
+
+  attachHeatmapDrag(document.getElementById('heatmap-grid'));
+}
+
+function attachHeatmapDrag(container) {
+  let dragging = false;
+
+  container.addEventListener('pointerdown', e => {
+    const cell = e.target.closest('.heatmap-cell:not(.no-data)');
+    if (!cell) return;
+    e.preventDefault();
+    dragging = true;
+    container.setPointerCapture(e.pointerId);
+    toggleDate(cell.dataset.date);
+    syncSelectionUI();
+    rebuildAll();
+  });
+
+  container.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    if (!el) return;
+    const cell = el.closest('.heatmap-cell:not(.no-data)');
+    if (!cell || !cell.dataset.date || selectedDates.has(cell.dataset.date)) return;
+    selectedDates.add(cell.dataset.date);
+    clearActivePreset();
+    syncSelectionUI();
+  });
+
+  container.addEventListener('pointerup', e => {
+    if (!dragging) return;
+    dragging = false;
+    container.releasePointerCapture(e.pointerId);
+    rebuildAll();
+  });
+}
+
 // Token toggle
 document.getElementById('tokenToggle').addEventListener('click', function() {
   isTokenPercent = !isTokenPercent;
@@ -615,6 +886,8 @@ document.getElementById('tokenToggle').addEventListener('click', function() {
 });
 
 // Initial render
+renderCalendarGrid();
+renderHeatmap();
 rebuildAll();
 </script>
 </body>
