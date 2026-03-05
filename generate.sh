@@ -55,6 +55,49 @@ header .meta{font-size:13px;color:#64748b}
 .sessions-table .date-cell{color:#64748b;white-space:nowrap}
 @media(max-width:1024px){.kpi-grid{grid-template-columns:repeat(2,1fr)}.chart-row{grid-template-columns:1fr}}
 @media(max-width:640px){.kpi-grid{grid-template-columns:1fr}.container{padding:16px}}
+/* Date Selector */
+.date-selector{margin-bottom:24px}
+.ds-summary{background:#1a1d29;border-radius:12px;padding:14px 24px;border:1px solid #2a2d3a;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.ds-summary .ds-info{font-size:13px;color:#94a3b8;font-weight:500;min-width:120px}
+.ds-summary .ds-info strong{color:#f1f5f9}
+.ds-presets{display:flex;gap:6px;flex-wrap:wrap;flex:1}
+.ds-preset{background:#252836;color:#94a3b8;border:1px solid #3a3d4a;padding:4px 12px;border-radius:6px;font-size:12px;cursor:pointer;transition:all .2s;font-family:inherit}
+.ds-preset:hover{background:#3a3d4a;color:#e2e8f0}
+.ds-preset.active{background:#6366f1;color:#fff;border-color:#6366f1}
+.ds-toggle{background:none;border:1px solid #3a3d4a;color:#64748b;padding:4px 12px;border-radius:6px;font-size:12px;cursor:pointer;font-family:inherit;margin-left:auto;transition:all .2s}
+.ds-toggle:hover{color:#e2e8f0;border-color:#4a4d5a}
+.ds-panel{overflow:hidden;max-height:0;transition:max-height .3s ease}
+.ds-panel.open{max-height:800px}
+.ds-panel-inner{display:grid;grid-template-columns:1fr 1fr;gap:20px;padding:20px 24px;background:#1a1d29;border:1px solid #2a2d3a;border-top:none;border-radius:0 0 12px 12px}
+.ds-section-title{font-size:12px;color:#64748b;text-transform:uppercase;letter-spacing:.06em;margin-bottom:12px;font-weight:500}
+.cal-grid{display:flex;flex-wrap:wrap;gap:16px}
+.cal-month{min-width:200px}
+.cal-month-title{font-size:12px;color:#94a3b8;font-weight:600;margin-bottom:6px;text-align:center}
+.cal-weekdays{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;margin-bottom:4px}
+.cal-weekdays span{font-size:10px;color:#475569;text-align:center;font-weight:500}
+.cal-days{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
+.cal-day{width:100%;aspect-ratio:1;display:flex;align-items:center;justify-content:center;font-size:11px;border-radius:4px;cursor:pointer;transition:all .15s;color:#94a3b8;background:#13151e;user-select:none}
+.cal-day:hover{background:#252836}
+.cal-day.has-data{color:#cbd5e1;background:#1e2130}
+.cal-day.selected{background:#6366f1;color:#fff}
+.cal-day.no-data{color:#2a2d3a;cursor:default;background:transparent}
+.cal-day.empty{visibility:hidden}
+.heatmap-wrap{overflow-x:auto}
+.heatmap{display:flex;gap:2px}
+.heatmap-col{display:flex;flex-direction:column;gap:2px}
+.heatmap-cell{width:14px;height:14px;border-radius:2px;cursor:pointer;transition:all .15s;user-select:none}
+.heatmap-cell:hover{outline:1px solid #94a3b8}
+.heatmap-cell.selected{outline:2px solid #f1f5f9}
+.heatmap-cell.no-data{cursor:default}
+.heatmap-labels{display:flex;flex-direction:column;gap:2px;margin-right:4px;justify-content:flex-start}
+.heatmap-labels span{height:14px;font-size:9px;color:#475569;display:flex;align-items:center}
+.heatmap-legend{display:flex;align-items:center;gap:4px;margin-top:8px;font-size:10px;color:#475569}
+.heatmap-legend-cell{width:12px;height:12px;border-radius:2px}
+.heatmap-months{display:flex;gap:2px;margin-bottom:4px;margin-left:24px}
+.heatmap-months span{font-size:9px;color:#475569}
+.cal-day.drag-hover{outline:2px solid #818cf8}
+.heatmap-cell.drag-hover{outline:2px solid #818cf8}
+@media(max-width:1024px){.ds-panel-inner{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -63,6 +106,31 @@ header .meta{font-size:13px;color:#64748b}
     <h1>ccusage Dashboard</h1>
     <p class="meta" id="meta"></p>
   </header>
+  <div class="date-selector">
+    <div class="ds-summary">
+      <span class="ds-info" id="ds-info">已选 <strong>全部</strong> 天</span>
+      <div class="ds-presets">
+        <button class="ds-preset active" data-preset="all">全部</button>
+        <button class="ds-preset" data-preset="7d">最近 7 天</button>
+        <button class="ds-preset" data-preset="30d">最近 30 天</button>
+        <button class="ds-preset" data-preset="month">本月</button>
+        <button class="ds-preset" data-preset="lastmonth">上月</button>
+      </div>
+      <button class="ds-toggle" id="ds-toggle">展开选择器 ▼</button>
+    </div>
+    <div class="ds-panel" id="ds-panel">
+      <div class="ds-panel-inner">
+        <div>
+          <div class="ds-section-title">日历视图</div>
+          <div class="cal-grid" id="cal-grid"></div>
+        </div>
+        <div>
+          <div class="ds-section-title">活动热力图</div>
+          <div class="heatmap-wrap" id="heatmap-wrap"></div>
+        </div>
+      </div>
+    </div>
+  </div>
   <div class="kpi-grid" id="kpi-grid"></div>
   <div class="chart-card">
     <h2>每日花费趋势</h2>
