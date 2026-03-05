@@ -189,42 +189,64 @@ function fillDates(raw) {
   return result;
 }
 
-// ── Prepare data ─────────────────────────────────────────────────
+// ── Global state ────────────────────────────────────────────────
 const daily = fillDates(DAILY_DATA.daily);
-const monthly = MONTHLY_DATA.monthly;
-const sessions = SESSION_DATA.sessions
-  .slice()
-  .sort((a, b) => b.totalCost - a.totalCost)
-  .slice(0, 20);
+const allDailyRaw = DAILY_DATA.daily;
+const allSessions = SESSION_DATA.sessions;
+const selectedDates = new Set();
+let isTokenPercent = false;
+const charts = {};
 
-// ── Meta info ────────────────────────────────────────────────────
-const dateRange = daily.length
-  ? `${daily[0].date} ~ ${daily[daily.length - 1].date}（${daily.length} 天）`
-  : '';
-document.getElementById('meta').textContent =
-  `生成于 ${GENERATED_AT}　|　数据范围：${dateRange}　|　${DAILY_DATA.daily.length} 个活跃天`;
+// ── Filtering ───────────────────────────────────────────────────
+function getFilteredDaily() {
+  if (!selectedDates.size) return daily;
+  return daily.filter(d => selectedDates.has(d.date));
+}
 
-// ── KPI Cards ────────────────────────────────────────────────────
-(function renderKPIs() {
-  const totalCost  = DAILY_DATA.daily.reduce((s, d) => s + d.totalCost, 0);
-  const totalTok   = DAILY_DATA.daily.reduce((s, d) => s + d.totalTokens, 0);
-  const days       = DAILY_DATA.daily.length;
-  const avgCost    = days ? totalCost / days : 0;
+function getFilteredDailyRaw() {
+  if (!selectedDates.size) return allDailyRaw;
+  return allDailyRaw.filter(d => selectedDates.has(d.date));
+}
 
-  // Top model by cost
+function getFilteredSessions() {
+  if (!selectedDates.size) return allSessions;
+  return allSessions.filter(s => s.lastActivity && selectedDates.has(s.lastActivity));
+}
+
+// ── Render: Meta info ───────────────────────────────────────────
+function renderMeta() {
+  const fd = getFilteredDaily();
+  const dateRange = fd.length
+    ? `${fd[0].date} ~ ${fd[fd.length - 1].date}（${fd.length} 天）`
+    : '';
+  const raw = getFilteredDailyRaw();
+  document.getElementById('meta').textContent =
+    `生成于 ${GENERATED_AT}　|　数据范围：${dateRange}　|　${raw.length} 个活跃天`;
+}
+
+// ── Render: KPI Cards ───────────────────────────────────────────
+function renderKPIs() {
+  const raw = getFilteredDailyRaw();
+  const totalCost = raw.reduce((s, d) => s + d.totalCost, 0);
+  const totalTok  = raw.reduce((s, d) => s + d.totalTokens, 0);
+  const days      = raw.length;
+  const avgCost   = days ? totalCost / days : 0;
+
   const mc = {};
-  DAILY_DATA.daily.forEach(d => d.modelBreakdowns.forEach(m => {
+  raw.forEach(d => d.modelBreakdowns.forEach(m => {
     const n = normalizeModelName(m.modelName);
     mc[n] = (mc[n] || 0) + m.cost;
   }));
   const topModel = Object.entries(mc).sort((a, b) => b[1] - a[1]);
   const topName  = topModel.length ? topModel[0][0] : '-';
-  const topPct   = topModel.length ? (topModel[0][1] / totalCost * 100).toFixed(1) : 0;
+  const topPct   = topModel.length && totalCost ? (topModel[0][1] / totalCost * 100).toFixed(1) : 0;
+
+  const months = new Set(raw.map(d => d.date.slice(0, 7)));
 
   const cards = [
-    { label: '总花费',     value: fmtCost(totalCost),  sub: `${monthly.length} 个月` },
-    { label: '总 Token',   value: fmtTokens(totalTok),  sub: `${(totalTok).toLocaleString()} tokens` },
-    { label: '日均花费',   value: fmtCost(avgCost),     sub: `${days} 个活跃天` },
+    { label: '总花费',     value: fmtCost(totalCost),  sub: `${months.size} 个月` },
+    { label: '总 Token',   value: fmtTokens(totalTok), sub: `${totalTok.toLocaleString()} tokens` },
+    { label: '日均花费',   value: fmtCost(avgCost),    sub: `${days} 个活跃天` },
     { label: '最常用模型', value: topName,              sub: `占总费用 ${topPct}%` },
   ];
   const grid = document.getElementById('kpi-grid');
@@ -234,15 +256,17 @@ document.getElementById('meta').textContent =
       <div class="kpi-value">${c.value}</div>
       <div class="kpi-sub">${c.sub}</div>
     </div>`).join('');
-})();
+}
 
-// ── Chart 1: Daily Cost Trend ────────────────────────────────────
-(function() {
-  const labels = daily.map(d => shortDate(d.date));
-  const costs  = daily.map(d => d.totalCost);
+// ── Render: Daily Cost Trend ────────────────────────────────────
+function renderDailyCost() {
+  if (charts.dailyCost) charts.dailyCost.destroy();
+  const fd = getFilteredDaily();
+  const labels = fd.map(d => shortDate(d.date));
+  const costs  = fd.map(d => d.totalCost);
   const ma7    = movingAvg(costs, 7);
 
-  new Chart(document.getElementById('dailyCostChart'), {
+  charts.dailyCost = new Chart(document.getElementById('dailyCostChart'), {
     type: 'bar',
     data: {
       labels,
@@ -269,14 +293,12 @@ document.getElementById('meta').textContent =
       ]
     },
     options: {
-      responsive: true,
-      maintainAspectRatio: true,
-      aspectRatio: 2.8,
+      responsive: true, maintainAspectRatio: true, aspectRatio: 2.8,
       interaction: { mode: 'index', intersect: false },
       plugins: {
         tooltip: {
           callbacks: {
-            title: (items) => daily[items[0].dataIndex].date,
+            title: (items) => fd[items[0].dataIndex].date,
             label: (ctx) => ctx.dataset.label + ': $' + ctx.parsed.y.toFixed(2)
           }
         },
@@ -288,43 +310,42 @@ document.getElementById('meta').textContent =
       }
     }
   });
-})();
+}
 
-// ── Chart 2: Daily Token Usage (stacked, toggleable) ─────────────
-(function() {
-  const labels = daily.map(d => shortDate(d.date));
+// ── Render: Daily Token Usage ───────────────────────────────────
+function renderDailyTokens() {
+  if (charts.dailyTokens) charts.dailyTokens.destroy();
+  const fd = getFilteredDaily();
+  const labels = fd.map(d => shortDate(d.date));
   const keys = ['inputTokens','outputTokens','cacheCreationTokens','cacheReadTokens'];
   const names = ['Input','Output','Cache Creation','Cache Read'];
   const colors = ['#6366f1','#22c55e','#f59e0b','#8b5cf6'];
 
-  const absData = keys.map(k => daily.map(d => d[k]));
-  const pctData = keys.map((k, ki) => daily.map((d, di) => {
+  const absData = keys.map(k => fd.map(d => d[k]));
+  const pctData = keys.map(k => fd.map(d => {
     const total = keys.reduce((s, kk) => s + d[kk], 0);
     return total ? d[k] / total * 100 : 0;
   }));
 
-  let isPercent = false;
-  const chart = new Chart(document.getElementById('dailyTokenChart'), {
+  charts.dailyTokens = new Chart(document.getElementById('dailyTokenChart'), {
     type: 'bar',
     data: {
       labels,
       datasets: keys.map((k, i) => ({
         label: names[i],
-        data: absData[i],
+        data: isTokenPercent ? pctData[i] : absData[i],
         backgroundColor: colors[i],
         borderRadius: 0,
       }))
     },
     options: {
-      responsive: true,
-      maintainAspectRatio: true,
-      aspectRatio: 2,
+      responsive: true, maintainAspectRatio: true, aspectRatio: 2,
       interaction: { mode: 'index', intersect: false },
       plugins: {
         tooltip: {
           callbacks: {
-            title: (items) => daily[items[0].dataIndex].date,
-            label: (ctx) => isPercent
+            title: (items) => fd[items[0].dataIndex].date,
+            label: (ctx) => isTokenPercent
               ? ctx.dataset.label + ': ' + ctx.parsed.y.toFixed(1) + '%'
               : ctx.dataset.label + ': ' + fmtTokens(ctx.parsed.y)
           }
@@ -334,33 +355,42 @@ document.getElementById('meta').textContent =
       scales: {
         x: { stacked: true, grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 15 } },
         y: {
-          stacked: true,
-          beginAtZero: true,
-          ticks: { callback: v => isPercent ? v + '%' : fmtTokens(v) }
+          stacked: true, beginAtZero: true,
+          max: isTokenPercent ? 100 : undefined,
+          ticks: { callback: v => isTokenPercent ? v + '%' : fmtTokens(v) }
         }
       }
     }
   });
+}
 
-  document.getElementById('tokenToggle').addEventListener('click', function() {
-    isPercent = !isPercent;
-    this.textContent = isPercent ? '切换绝对值' : '切换百分比';
-    chart.data.datasets.forEach((ds, i) => {
-      ds.data = isPercent ? pctData[i] : absData[i];
-    });
-    if (isPercent) {
-      chart.options.scales.y.max = 100;
-    } else {
-      delete chart.options.scales.y.max;
-    }
-    chart.update();
-  });
-})();
+// ── Render: Model Cost Donut ────────────────────────────────────
+const centerTextPlugin = {
+  id: 'donutCenter',
+  afterDraw(chart) {
+    if (chart.config.type !== 'doughnut') return;
+    const { ctx } = chart;
+    const { left, right, top, bottom } = chart.chartArea;
+    const cx = (left + right) / 2;
+    const cy = (top + bottom) / 2;
+    ctx.save();
+    ctx.font = 'bold 22px -apple-system, sans-serif';
+    ctx.fillStyle = '#f1f5f9';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('$' + chart._donutTotal.toFixed(0), cx, cy - 8);
+    ctx.font = '12px -apple-system, sans-serif';
+    ctx.fillStyle = '#64748b';
+    ctx.fillText('总花费', cx, cy + 14);
+    ctx.restore();
+  }
+};
 
-// ── Chart 3: Model Cost Donut ────────────────────────────────────
-(function() {
+function renderModelDonut() {
+  if (charts.modelDonut) charts.modelDonut.destroy();
+  const raw = getFilteredDailyRaw();
   const mc = {};
-  DAILY_DATA.daily.forEach(d => d.modelBreakdowns.forEach(m => {
+  raw.forEach(d => d.modelBreakdowns.forEach(m => {
     const n = normalizeModelName(m.modelName);
     mc[n] = (mc[n] || 0) + m.cost;
   }));
@@ -370,36 +400,14 @@ document.getElementById('meta').textContent =
   const total  = data.reduce((a, b) => a + b, 0);
   const bgColors = labels.map(l => modelColor(l));
 
-  const centerTextPlugin = {
-    id: 'donutCenter',
-    afterDraw(chart) {
-      if (chart.config.type !== 'doughnut') return;
-      const { ctx } = chart;
-      const { left, right, top, bottom } = chart.chartArea;
-      const cx = (left + right) / 2;
-      const cy = (top + bottom) / 2;
-      ctx.save();
-      ctx.font = 'bold 22px -apple-system, sans-serif';
-      ctx.fillStyle = '#f1f5f9';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('$' + total.toFixed(0), cx, cy - 8);
-      ctx.font = '12px -apple-system, sans-serif';
-      ctx.fillStyle = '#64748b';
-      ctx.fillText('总花费', cx, cy + 14);
-      ctx.restore();
-    }
-  };
-
-  new Chart(document.getElementById('modelDonutChart'), {
+  charts.modelDonut = new Chart(document.getElementById('modelDonutChart'), {
     type: 'doughnut',
     data: {
       labels,
       datasets: [{ data, backgroundColor: bgColors, borderWidth: 0, hoverOffset: 6 }]
     },
     options: {
-      responsive: true,
-      cutout: '62%',
+      responsive: true, cutout: '62%',
       plugins: {
         legend: {
           position: 'bottom',
@@ -417,15 +425,26 @@ document.getElementById('meta').textContent =
     },
     plugins: [centerTextPlugin]
   });
-})();
+  charts.modelDonut._donutTotal = total;
+}
 
-// ── Chart 4: Monthly Comparison ──────────────────────────────────
-(function() {
+// ── Render: Monthly Comparison ──────────────────────────────────
+function renderMonthly() {
+  if (charts.monthly) charts.monthly.destroy();
+  const raw = getFilteredDailyRaw();
+  const agg = {};
+  raw.forEach(d => {
+    const m = d.date.slice(0, 7);
+    if (!agg[m]) agg[m] = { month: m, totalCost: 0, totalTokens: 0 };
+    agg[m].totalCost += d.totalCost;
+    agg[m].totalTokens += d.totalTokens;
+  });
+  const monthly = Object.values(agg).sort((a, b) => a.month.localeCompare(b.month));
   const labels = monthly.map(m => m.month);
   const costs  = monthly.map(m => m.totalCost);
   const tokens = monthly.map(m => m.totalTokens);
 
-  new Chart(document.getElementById('monthlyChart'), {
+  charts.monthly = new Chart(document.getElementById('monthlyChart'), {
     type: 'bar',
     data: {
       labels,
@@ -434,23 +453,18 @@ document.getElementById('meta').textContent =
           label: '费用 ($)',
           data: costs,
           backgroundColor: 'rgba(99,102,241,0.75)',
-          borderRadius: 4,
-          yAxisID: 'y',
-          barPercentage: 0.5,
+          borderRadius: 4, yAxisID: 'y', barPercentage: 0.5,
         },
         {
           label: 'Token 用量',
           data: tokens,
           backgroundColor: 'rgba(34,197,94,0.65)',
-          borderRadius: 4,
-          yAxisID: 'y1',
-          barPercentage: 0.5,
+          borderRadius: 4, yAxisID: 'y1', barPercentage: 0.5,
         }
       ]
     },
     options: {
-      responsive: true,
-      aspectRatio: 3,
+      responsive: true, aspectRatio: 3,
       interaction: { mode: 'index', intersect: false },
       plugins: {
         tooltip: {
@@ -469,22 +483,22 @@ document.getElementById('meta').textContent =
       }
     }
   });
-})();
+}
 
-// ── Table: Top 20 Sessions ───────────────────────────────────────
-(function() {
+// ── Render: Top 20 Sessions ─────────────────────────────────────
+function renderSessions() {
+  const filtered = getFilteredSessions().slice().sort((a, b) => b.totalCost - a.totalCost).slice(0, 20);
   const table = document.getElementById('sessionsTable');
-  const maxCost = sessions.length ? sessions[0].totalCost : 1;
+  const maxCost = filtered.length ? filtered[0].totalCost : 1;
+  const totalAllCost = getFilteredSessions().reduce((s, d) => s + d.totalCost, 0);
 
   let html = `<thead><tr>
     <th>#</th><th>项目</th><th>费用</th><th>费用占比</th>
     <th>总 Token</th><th>最近活跃</th><th>模型</th>
   </tr></thead><tbody>`;
 
-  const totalAllCost = SESSION_DATA.sessions.reduce((s, d) => s + d.totalCost, 0);
-
-  sessions.forEach((s, i) => {
-    const pct = (s.totalCost / totalAllCost * 100).toFixed(1);
+  filtered.forEach((s, i) => {
+    const pct = totalAllCost ? (s.totalCost / totalAllCost * 100).toFixed(1) : '0.0';
     const models = [...new Set((s.modelsUsed || []).map(normalizeModelName))];
     const badges = models.map(m =>
       `<span class="model-badge" style="background:${modelColor(m)}22;color:${modelColor(m)};border:1px solid ${modelColor(m)}44">${m}</span>`
@@ -509,7 +523,31 @@ document.getElementById('meta').textContent =
   });
   html += '</tbody>';
   table.innerHTML = html;
-})();
+}
+
+// ── Rebuild All ─────────────────────────────────────────────────
+function updateSummaryBar() {} // placeholder, implemented in Task 3
+
+function rebuildAll() {
+  renderMeta();
+  renderKPIs();
+  renderDailyCost();
+  renderDailyTokens();
+  renderModelDonut();
+  renderMonthly();
+  renderSessions();
+  updateSummaryBar();
+}
+
+// Token toggle
+document.getElementById('tokenToggle').addEventListener('click', function() {
+  isTokenPercent = !isTokenPercent;
+  this.textContent = isTokenPercent ? '切换绝对值' : '切换百分比';
+  renderDailyTokens();
+});
+
+// Initial render
+rebuildAll();
 </script>
 </body>
 </html>
