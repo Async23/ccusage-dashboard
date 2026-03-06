@@ -67,11 +67,15 @@ header .meta{font-size:13px;color:var(--text-dim)}
 .ds-preset{background:var(--bg-input);color:var(--text-muted);border:1px solid var(--border-input);padding:4px 12px;border-radius:6px;font-size:12px;cursor:pointer;transition:all .2s;font-family:inherit}
 .ds-preset:hover{background:var(--border-input);color:var(--text-body)}
 .ds-preset.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+.ds-clear{background:transparent;color:var(--text-disabled);border:1px solid var(--border-input);padding:4px 12px;border-radius:6px;font-size:12px;cursor:default;transition:all .2s;font-family:inherit;opacity:.4}
+.ds-clear.visible{color:var(--text-dim);cursor:pointer;opacity:1}
+.ds-clear.visible:hover{color:#ef4444;border-color:#ef4444}
 .ds-toggle{background:none;border:1px solid var(--border-input);color:var(--text-dim);padding:4px 12px;border-radius:6px;font-size:12px;cursor:pointer;font-family:inherit;margin-left:auto;transition:all .2s}
 .ds-toggle:hover{color:var(--text-body);border-color:var(--border-hover)}
 .ds-panel{overflow:hidden;max-height:0;transition:max-height .3s ease}
 .ds-panel.open{max-height:800px}
-.ds-panel-inner{display:grid;grid-template-columns:1fr 1fr;gap:20px;padding:20px 24px;background:var(--bg-card);border:1px solid var(--border);border-top:none;border-radius:0 0 12px 12px}
+.ds-panel-inner{display:grid;grid-template-columns:3fr 2fr;gap:20px;padding:20px 24px;background:var(--bg-card);border:1px solid var(--border);border-top:none;border-radius:0 0 12px 12px;align-items:stretch}
+.ds-panel-inner>div{display:flex;flex-direction:column}
 .ds-section-title{font-size:12px;color:var(--text-dim);text-transform:uppercase;letter-spacing:.06em;margin-bottom:12px;font-weight:500}
 .cal-grid{display:flex;flex-wrap:wrap;gap:16px}
 .cal-month{min-width:200px}
@@ -85,17 +89,18 @@ header .meta{font-size:13px;color:var(--text-dim)}
 .cal-day.selected{background:var(--accent);color:#fff}
 .cal-day.no-data{color:var(--cal-nodata-text);cursor:default;background:transparent}
 .cal-day.empty{visibility:hidden}
-.heatmap-wrap{overflow-x:auto}
-.heatmap{display:flex;gap:2px}
-.heatmap-col{display:flex;flex-direction:column;gap:2px}
-.heatmap-cell{width:14px;height:14px;border-radius:2px;cursor:pointer;transition:all .15s;user-select:none}
+.heatmap-wrap{overflow-x:auto;flex:1;display:flex;flex-direction:column}
+.heatmap-body{display:flex;flex:1;align-items:stretch}
+.heatmap-labels{display:flex;flex-direction:column;gap:var(--hm-gap,2px);margin-right:4px}
+.heatmap-labels span{height:var(--hm-cell,18px);font-size:10px;color:var(--text-disabled);display:flex;align-items:center}
+.heatmap{display:flex;gap:var(--hm-gap,2px)}
+.heatmap-col{display:flex;flex-direction:column;gap:var(--hm-gap,2px)}
+.heatmap-cell{width:var(--hm-cell,18px);height:var(--hm-cell,18px);border-radius:3px;cursor:pointer;transition:all .15s;user-select:none}
 .heatmap-cell:hover{outline:1px solid var(--text-muted)}
 .heatmap-cell.selected{outline:2px solid var(--text-primary)}
 .heatmap-cell.no-data{cursor:default}
-.heatmap-labels{display:flex;flex-direction:column;gap:2px;margin-right:4px;justify-content:flex-start}
-.heatmap-labels span{height:14px;font-size:9px;color:var(--text-disabled);display:flex;align-items:center}
 .heatmap-legend{display:flex;align-items:center;gap:4px;margin-top:8px;font-size:10px;color:var(--text-disabled)}
-.heatmap-legend-cell{width:12px;height:12px;border-radius:2px}
+.heatmap-legend-cell{width:14px;height:14px;border-radius:3px}
 .heatmap-months{display:flex;gap:2px;margin-bottom:4px;margin-left:24px}
 .heatmap-months span{font-size:9px;color:var(--text-disabled)}
 .cal-day.drag-hover{outline:2px solid #818cf8}
@@ -120,18 +125,19 @@ header .meta{font-size:13px;color:var(--text-dim)}
         <button class="ds-preset" data-preset="30d">最近 30 天</button>
         <button class="ds-preset" data-preset="month">本月</button>
         <button class="ds-preset" data-preset="lastmonth">上月</button>
+        <button class="ds-clear" id="ds-clear">清空</button>
       </div>
       <button class="ds-toggle" id="ds-toggle">展开选择器 ▼</button>
     </div>
     <div class="ds-panel" id="ds-panel">
       <div class="ds-panel-inner">
         <div>
-          <div class="ds-section-title">日历视图</div>
-          <div class="cal-grid" id="cal-grid"></div>
-        </div>
-        <div>
           <div class="ds-section-title">活动热力图</div>
           <div class="heatmap-wrap" id="heatmap-wrap"></div>
+        </div>
+        <div>
+          <div class="ds-section-title">日历视图</div>
+          <div class="cal-grid" id="cal-grid"></div>
         </div>
       </div>
     </div>
@@ -281,6 +287,8 @@ const allDailyRaw = DAILY_DATA.daily;
 const allSessions = SESSION_DATA.sessions;
 const selectedDates = new Set();
 let isTokenPercent = false;
+let showCostLabels = false;
+let showDonutLabels = false;
 const charts = {};
 
 // ── Filtering ───────────────────────────────────────────────────
@@ -344,6 +352,56 @@ function renderKPIs() {
     </div>`).join('');
 }
 
+// ── Plugin: Bar Top Labels ──────────────────────────────────────
+const barTopLabelPlugin = {
+  id: 'barTopLabel',
+  afterDatasetsDraw(chart) {
+    if (!showCostLabels) return;
+    const meta = chart.getDatasetMeta(0);
+    if (!meta || meta.type !== 'bar') return;
+    const { ctx } = chart;
+    ctx.save();
+    ctx.font = '10px -apple-system, sans-serif';
+    ctx.fillStyle = cssVar('--text-muted');
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    meta.data.forEach((bar, i) => {
+      const v = chart.data.datasets[0].data[i];
+      if (v > 0) ctx.fillText('$' + v.toFixed(2), bar.x, bar.y - 4);
+    });
+    ctx.restore();
+  }
+};
+
+// ── Plugin: Donut Outer Labels ──────────────────────────────────
+const donutOuterLabelPlugin = {
+  id: 'donutOuterLabel',
+  afterDraw(chart) {
+    if (!showDonutLabels) return;
+    if (chart.config.type !== 'doughnut') return;
+    if (chart._donutTotal == null) return;
+    const total = chart._donutTotal;
+    const { ctx } = chart;
+    const meta = chart.getDatasetMeta(0);
+    ctx.save();
+    ctx.font = '11px -apple-system, sans-serif';
+    ctx.textBaseline = 'middle';
+    meta.data.forEach((arc, i) => {
+      const v = chart.data.datasets[0].data[i];
+      const pct = v / total * 100;
+      if (pct < 3) return;
+      const angle = (arc.startAngle + arc.endAngle) / 2;
+      const r = (arc.innerRadius + arc.outerRadius) / 2 + 30;
+      const x = arc.x + Math.cos(angle) * r;
+      const y = arc.y + Math.sin(angle) * r;
+      ctx.fillStyle = cssVar('--text-secondary');
+      ctx.textAlign = Math.cos(angle) > 0 ? 'left' : 'right';
+      ctx.fillText('$' + v.toFixed(2) + ' (' + pct.toFixed(1) + '%)', x, y);
+    });
+    ctx.restore();
+  }
+};
+
 // ── Render: Daily Cost Trend ────────────────────────────────────
 function renderDailyCost() {
   if (charts.dailyCost) charts.dailyCost.destroy();
@@ -394,8 +452,17 @@ function renderDailyCost() {
         x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 20 } },
         y: { beginAtZero: true, ticks: { callback: v => '$' + v } }
       }
-    }
+    },
+    plugins: [barTopLabelPlugin]
   });
+  // Click chart to toggle bar top labels
+  document.getElementById('dailyCostChart').onclick = function(e) {
+    // Ignore if clicking on a tooltip-active point
+    const points = charts.dailyCost.getElementsAtEventForMode(e, 'index', { intersect: false }, false);
+    if (points.length) return;
+    showCostLabels = !showCostLabels;
+    charts.dailyCost.update();
+  };
 }
 
 // ── Render: Daily Token Usage ───────────────────────────────────
@@ -455,6 +522,7 @@ const centerTextPlugin = {
   id: 'donutCenter',
   afterDraw(chart) {
     if (chart.config.type !== 'doughnut') return;
+    if (chart._donutTotal == null) return;
     const { ctx } = chart;
     const { left, right, top, bottom } = chart.chartArea;
     const cx = (left + right) / 2;
@@ -509,9 +577,16 @@ function renderModelDonut() {
         }
       }
     },
-    plugins: [centerTextPlugin]
+    plugins: [centerTextPlugin, donutOuterLabelPlugin]
   });
   charts.modelDonut._donutTotal = total;
+  // Click chart to toggle outer labels
+  document.getElementById('modelDonutChart').onclick = function(e) {
+    const points = charts.modelDonut.getElementsAtEventForMode(e, 'nearest', { intersect: true }, false);
+    if (points.length) return;
+    showDonutLabels = !showDonutLabels;
+    charts.modelDonut.update();
+  };
 }
 
 // ── Render: Monthly Comparison ──────────────────────────────────
@@ -615,12 +690,25 @@ function renderSessions() {
 function updateSummaryBar() {
   const info = document.getElementById('ds-info');
   const total = allDailyRaw.length;
+  const clearBtn = document.getElementById('ds-clear');
   if (!selectedDates.size) {
     info.innerHTML = '已选 <strong>全部 ' + total + '</strong> 天';
+    clearBtn.classList.remove('visible');
   } else {
     info.innerHTML = '已选 <strong>' + selectedDates.size + '/' + total + '</strong> 天';
+    clearBtn.classList.add('visible');
   }
 }
+
+document.getElementById('ds-clear').addEventListener('click', function() {
+  if (!selectedDates.size) return;
+  selectedDates.clear();
+  document.querySelectorAll('.ds-preset').forEach(b => b.classList.remove('active'));
+  document.querySelector('.ds-preset[data-preset="all"]').classList.add('active');
+  renderCalendarGrid();
+  renderHeatmap();
+  rebuildAll();
+});
 
 function rebuildAll() {
   renderMeta();
@@ -634,10 +722,30 @@ function rebuildAll() {
 }
 
 // ── Date Selector: Expand/Collapse ──────────────────────────────
+function resizeHeatmapCells() {
+  const wrap = document.getElementById('heatmap-wrap');
+  if (!wrap) return;
+  const body = wrap.querySelector('.heatmap-body');
+  if (!body) return;
+  // Available height = panel inner height - section title - month headers - legend - gaps
+  const panelInner = wrap.closest('.ds-panel-inner');
+  if (!panelInner) return;
+  const totalH = panelInner.clientHeight;
+  // Reserve: section title ~24px, month headers ~18px, legend ~24px, padding 40px
+  const availH = totalH - 24 - 18 - 24 - 16;
+  const gap = 2;
+  const cellSize = Math.max(14, Math.floor((availH - 6 * gap) / 7));
+  wrap.style.setProperty('--hm-cell', cellSize + 'px');
+}
+
 document.getElementById('ds-toggle').addEventListener('click', function() {
   const panel = document.getElementById('ds-panel');
   const open = panel.classList.toggle('open');
   this.textContent = open ? '收起选择器 ▲' : '展开选择器 ▼';
+  if (open) {
+    const onEnd = () => { panel.removeEventListener('transitionend', onEnd); resizeHeatmapCells(); };
+    panel.addEventListener('transitionend', onEnd);
+  }
 });
 
 // ── Date Selector: Presets ──────────────────────────────────────
@@ -846,7 +954,7 @@ function renderHeatmap() {
   let monthHtml = '<div class="heatmap-months">';
   for (let i = 0; i < weekIdx; i++) {
     const mh = monthHeaders.find(h => h.week === i);
-    const w = 16;
+    const w = 20;
     monthHtml += mh ? '<span style="width:' + w + 'px">' + mh.label + '</span>' : '<span style="width:' + w + 'px"></span>';
   }
   monthHtml += '</div>';
@@ -857,7 +965,7 @@ function renderHeatmap() {
   legendColors.forEach(c => legendHtml += '<div class="heatmap-legend-cell" style="background:' + c + '"></div>');
   legendHtml += ' 多</div>';
 
-  container.innerHTML = monthHtml + '<div style="display:flex">' + labelsHtml +
+  container.innerHTML = monthHtml + '<div class="heatmap-body">' + labelsHtml +
     '<div class="heatmap" id="heatmap-grid">' + weeksHtml + '</div></div>' + legendHtml;
 
   attachHeatmapDrag(document.getElementById('heatmap-grid'));
@@ -865,6 +973,42 @@ function renderHeatmap() {
 
 function attachHeatmapDrag(container) {
   let dragging = false;
+  let startCol = -1, startRow = -1;
+  let preDragSelection = null;
+
+  // Build a 2D index: cols[colIdx][rowIdx] = cell element
+  function getCellGrid() {
+    const cols = container.querySelectorAll('.heatmap-col');
+    return Array.from(cols).map(col => Array.from(col.querySelectorAll('.heatmap-cell')));
+  }
+
+  function getCellPos(cell) {
+    const col = cell.parentElement;
+    const cols = Array.from(container.querySelectorAll('.heatmap-col'));
+    const c = cols.indexOf(col);
+    const r = Array.from(col.children).indexOf(cell);
+    return { c, r };
+  }
+
+  function selectRect(c1, r1, c2, r2, grid) {
+    // Restore pre-drag selection, then add rect
+    selectedDates.clear();
+    preDragSelection.forEach(d => selectedDates.add(d));
+    const minC = Math.min(c1, c2), maxC = Math.max(c1, c2);
+    const minR = Math.min(r1, r2), maxR = Math.max(r1, r2);
+    for (let c = minC; c <= maxC; c++) {
+      if (!grid[c]) continue;
+      for (let r = minR; r <= maxR; r++) {
+        const cell = grid[c] && grid[c][r];
+        if (cell && cell.dataset.date && !cell.classList.contains('no-data')) {
+          selectedDates.add(cell.dataset.date);
+        }
+      }
+    }
+    clearActivePreset();
+    syncSelectionUI();
+    updateSummaryBar();
+  }
 
   container.addEventListener('pointerdown', e => {
     const cell = e.target.closest('.heatmap-cell:not(.no-data)');
@@ -872,26 +1016,32 @@ function attachHeatmapDrag(container) {
     e.preventDefault();
     dragging = true;
     container.setPointerCapture(e.pointerId);
+    const pos = getCellPos(cell);
+    startCol = pos.c;
+    startRow = pos.r;
+    preDragSelection = new Set(selectedDates);
     toggleDate(cell.dataset.date);
     syncSelectionUI();
-    rebuildAll();
+    updateSummaryBar();
   });
 
   container.addEventListener('pointermove', e => {
     if (!dragging) return;
     const el = document.elementFromPoint(e.clientX, e.clientY);
     if (!el) return;
-    const cell = el.closest('.heatmap-cell:not(.no-data)');
-    if (!cell || !cell.dataset.date || selectedDates.has(cell.dataset.date)) return;
-    selectedDates.add(cell.dataset.date);
-    clearActivePreset();
-    syncSelectionUI();
+    const cell = el.closest('.heatmap-cell');
+    if (!cell) return;
+    const pos = getCellPos(cell);
+    if (pos.c < 0) return;
+    const grid = getCellGrid();
+    selectRect(startCol, startRow, pos.c, pos.r, grid);
   });
 
   container.addEventListener('pointerup', e => {
     if (!dragging) return;
     dragging = false;
     container.releasePointerCapture(e.pointerId);
+    preDragSelection = null;
     rebuildAll();
   });
 }
